@@ -17,4 +17,3 @@ Requires the .NET 10 SDK and Inno Setup 6 on Windows. Run `./packaging/build-rel
 ## APOD and image rights
 
 The app reads the [APOD Basic JSON feed](https://api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf) at `science.nasa.gov`. NASA permits using an APOD image as a personal desktop wallpaper. Individual images can have third-party copyright; the MIT license covers this program's code, not APOD images. This project is independent and is not endorsed by NASA. The installer contains no APOD images or NASA marks.
-
