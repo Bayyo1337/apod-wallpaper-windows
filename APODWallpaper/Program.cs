@@ -20,6 +20,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly AppState state;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(2) };
     private readonly NotifyIcon tray;
+    private readonly ToolStripMenuItem pictureItem;
     private readonly ToolStripMenuItem statusItem;
     private readonly System.Windows.Forms.Timer timer;
     private bool checking;
@@ -27,10 +28,13 @@ internal sealed class TrayContext : ApplicationContext
     public TrayContext()
     {
         state = store.Load();
-        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.1";
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"APODWallpaperForWindows/{version}");
+        pictureItem = new ToolStripMenuItem();
+        pictureItem.Click += (_, _) => OpenApod();
         statusItem = new ToolStripMenuItem { Enabled = false };
         var menu = new ContextMenuStrip();
+        menu.Items.Add(pictureItem);
         menu.Items.Add(statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Check now", null, async (_, _) => await CheckAsync());
@@ -118,18 +122,18 @@ internal sealed class TrayContext : ApplicationContext
 
     private void UpdateStatus()
     {
-        var picture = state.Date is null ? "No image set" : $"APOD {state.Date}: {state.Title}";
+        pictureItem.Text = ApodNavigation.PictureTitle(state, store.CurrentImage);
+        pictureItem.Enabled = ApodNavigation.CurrentPageUrl(state, store.CurrentImage) is not null;
         var checkedAt = state.LastChecked?.ToString("g") ?? "never";
         statusItem.Text = state.LastError is null
-            ? $"{picture} | checked {checkedAt}"
-            : $"{picture} | error {checkedAt}: {state.LastError}";
+            ? $"Checked {checkedAt}"
+            : $"Error {checkedAt}: {state.LastError}";
         tray.Text = state.LastError is null ? "APOD Wallpaper" : "APOD Wallpaper – check failed";
     }
 
     private void OpenApod()
     {
-        var target = Uri.TryCreate(state.PageUrl, UriKind.Absolute, out var uri) &&
-            uri.Scheme == Uri.UriSchemeHttps ? uri.ToString() : "https://science.nasa.gov/apod/";
+        var target = ApodNavigation.CurrentPageUrl(state, store.CurrentImage) ?? "https://science.nasa.gov/apod/";
         Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
     }
 
@@ -139,6 +143,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             using var form = new SettingsForm(state);
             if (form.ShowDialog() != DialogResult.OK) return;
+            AutoStart.SetEnabled(form.StartWithWindows);
             state.MonitorIds = form.SelectedMonitorIds;
             state.Position = form.SelectedPosition;
             store.Save(state);

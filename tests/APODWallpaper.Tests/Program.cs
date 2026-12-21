@@ -42,7 +42,27 @@ try
 }
 finally { if (File.Exists(temp)) File.Delete(temp); }
 Assert(requests.Count == 2, "only one feed and one image request");
-Assert(DesktopWallpaper.GetMonitors().Count > 0, "Windows monitor enumeration");
+try { Assert(DesktopWallpaper.GetMonitors().Count > 0, "Windows monitor enumeration"); }
+catch (UnauthorizedAccessException ex) when (ex.HResult == unchecked((int)0x80070005))
+{
+    Console.WriteLine("Monitor enumeration skipped: desktop COM access is denied in this session.");
+}
+
+var currentImage = Path.Combine(Path.GetTempPath(), "apod-navigation-test-" + Guid.NewGuid() + ".jpg");
+var savedImage = new AppState { Date = "2026-12-19", Title = "Photo", PageUrl = "https://science.nasa.gov/photo" };
+Assert(ApodNavigation.PictureTitle(savedImage, currentImage) == "No image set", "no image title");
+Assert(ApodNavigation.CurrentPageUrl(savedImage, currentImage) is null, "no image link disabled");
+try
+{
+    File.WriteAllBytes(currentImage, imageBytes);
+    Assert(ApodNavigation.PictureTitle(savedImage, currentImage) == "APOD 2026-12-19: Photo", "saved image title");
+    Assert(ApodNavigation.CurrentPageUrl(savedImage, currentImage) == savedImage.PageUrl, "saved image page");
+    savedImage.LastError = "offline";
+    Assert(ApodNavigation.CurrentPageUrl(savedImage, currentImage) == savedImage.PageUrl, "offline keeps image page");
+    savedImage.PageUrl = "http://science.nasa.gov/photo";
+    Assert(ApodNavigation.CurrentPageUrl(savedImage, currentImage) is null, "invalid page link disabled");
+}
+finally { if (File.Exists(currentImage)) File.Delete(currentImage); }
 
 using var offlineClient = new HttpClient(new FakeHandler(_ => throw new HttpRequestException("offline")));
 var offline = new ApodService(offlineClient);
