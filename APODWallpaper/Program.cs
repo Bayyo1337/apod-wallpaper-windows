@@ -22,14 +22,21 @@ internal sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon tray;
     private readonly ToolStripMenuItem pictureItem;
     private readonly ToolStripMenuItem statusItem;
+    private readonly ToolStripMenuItem checkUpdatesItem;
+    private readonly ToolStripMenuItem installUpdateItem;
     private readonly System.Windows.Forms.Timer timer;
+    private readonly System.Windows.Forms.Timer updateTimer;
+    private readonly Version version;
+    private AvailableUpdate? availableUpdate;
+    private bool checkingUpdates;
+    private bool installingUpdate;
     private bool checking;
 
     public TrayContext()
     {
         state = store.Load();
-        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.1";
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"APODWallpaperForWindows/{version}");
+        version = typeof(Program).Assembly.GetName().Version ?? new Version(0, 1, 2);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"APODWallpaperForWindows/{version.ToString(3)}");
         pictureItem = new ToolStripMenuItem();
         pictureItem.Click += (_, _) => OpenApod();
         statusItem = new ToolStripMenuItem { Enabled = false };
@@ -40,6 +47,12 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Check now", null, async (_, _) => await CheckAsync());
         menu.Items.Add("Open APOD", null, (_, _) => OpenApod());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
+        checkUpdatesItem = new ToolStripMenuItem("Check for updates", null,
+            async (_, _) => await CheckForUpdatesAsync(manual: true));
+        installUpdateItem = new ToolStripMenuItem("Install update", null,
+            async (_, _) => await InstallUpdateAsync()) { Visible = false };
+        menu.Items.Add(checkUpdatesItem);
+        menu.Items.Add(installUpdateItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         tray = new NotifyIcon
@@ -58,6 +71,16 @@ internal sealed class TrayContext : ApplicationContext
             await CheckAsync();
         };
         timer.Start();
+        updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+        updateTimer.Tick += async (_, _) =>
+        {
+            updateTimer.Stop();
+            await CheckForUpdatesAsync(manual: false);
+            if (!tray.Visible) return;
+            updateTimer.Interval = 6 * 60 * 60 * 1000;
+            updateTimer.Start();
+        };
+        updateTimer.Start();
     }
 
     private async Task CheckAsync()
@@ -158,10 +181,79 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (checkingUpdates || installingUpdate) return;
+        checkingUpdates = true;
+        checkUpdatesItem.Enabled = false;
+        checkUpdatesItem.Text = "Checking for updates…";
+        try
+        {
+            var update = await new UpdateService(http).CheckAsync(version, CancellationToken.None);
+            var newlyAvailable = update is not null && update.Tag != availableUpdate?.Tag;
+            availableUpdate = update;
+            installUpdateItem.Visible = update is not null;
+            if (update is not null)
+            {
+                installUpdateItem.Text = $"Install update {update.Tag}";
+                if (newlyAvailable) tray.ShowBalloonTip(5000, "APOD Wallpaper",
+                    $"Update {update.Tag} is available. Open the tray menu to install it.", ToolTipIcon.Info);
+                if (manual) MessageBox.Show($"Update {update.Tag} is available. Select Install update in the tray menu.",
+                    "APOD Wallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else if (manual)
+                MessageBox.Show("APOD Wallpaper is up to date.", "APOD Wallpaper",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            if (manual) MessageBox.Show($"Could not check for updates: {ex.Message}", "APOD Wallpaper",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            checkingUpdates = false;
+            checkUpdatesItem.Enabled = true;
+            checkUpdatesItem.Text = "Check for updates";
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (installingUpdate || availableUpdate is null) return;
+        installingUpdate = true;
+        checkUpdatesItem.Enabled = false;
+        installUpdateItem.Enabled = false;
+        installUpdateItem.Text = $"Downloading {availableUpdate.Tag}…";
+        string? installer = null;
+        try
+        {
+            installer = await new UpdateService(http).DownloadAsync(availableUpdate, CancellationToken.None);
+            if (Process.Start(new ProcessStartInfo(installer) { UseShellExecute = true }) is null)
+                throw new InvalidOperationException("Windows could not start the installer.");
+            ExitThread();
+        }
+        catch (Exception ex)
+        {
+            if (installer is not null && File.Exists(installer)) File.Delete(installer);
+            MessageBox.Show($"Could not install the update: {ex.Message}", "APOD Wallpaper",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            installingUpdate = false;
+            checkUpdatesItem.Enabled = true;
+            installUpdateItem.Enabled = true;
+            if (availableUpdate is not null) installUpdateItem.Text = $"Install update {availableUpdate.Tag}";
+        }
+    }
+
     protected override void ExitThreadCore()
     {
         timer.Stop();
         timer.Dispose();
+        updateTimer.Stop();
+        updateTimer.Dispose();
         tray.Visible = false;
         tray.Dispose();
         http.Dispose();

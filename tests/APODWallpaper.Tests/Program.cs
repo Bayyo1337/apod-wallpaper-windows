@@ -1,6 +1,8 @@
 using System.Drawing.Imaging;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
 using APODWallpaper;
 
 var requests = new List<string>();
@@ -72,6 +74,46 @@ try
     throw new Exception("offline case did not fail");
 }
 catch (HttpRequestException) { }
+
+var installerBytes = "installer test payload"u8.ToArray();
+var installerName = "APODWallpaper-Setup-0.1.2-win-x64.exe";
+var installerUrl = $"https://github.com/Bayyo1337/apod-wallpaper-windows/releases/download/v0.1.2/{installerName}";
+var installerHash = Convert.ToHexString(SHA256.HashData(installerBytes));
+var releaseJson = JsonSerializer.Serialize(new
+{
+    tag_name = "v0.1.2",
+    assets = new[] { new { name = installerName, browser_download_url = installerUrl, digest = "sha256:" + installerHash } }
+});
+using var updateClient = new HttpClient(new FakeHandler(request =>
+    request.RequestUri!.AbsolutePath.EndsWith("/releases/latest") ? Json(releaseJson) :
+    request.RequestUri.ToString() == installerUrl
+        ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(installerBytes) }
+        : new HttpResponseMessage(HttpStatusCode.NotFound)));
+var updates = new UpdateService(updateClient);
+var available = await updates.CheckAsync(new Version(0, 1, 1), CancellationToken.None);
+Assert(available?.Tag == "v0.1.2", "new release detected");
+Assert(await updates.CheckAsync(new Version(0, 1, 2), CancellationToken.None) is null, "current release ignored");
+var installerPath = await updates.DownloadAsync(available!, CancellationToken.None);
+try { Assert(File.ReadAllBytes(installerPath).SequenceEqual(installerBytes), "installer download verified"); }
+finally { Directory.Delete(Path.GetDirectoryName(installerPath)!, recursive: true); }
+try
+{
+    await updates.DownloadAsync(available! with { Sha256 = new string('0', 64) }, CancellationToken.None);
+    throw new Exception("invalid checksum accepted");
+}
+catch (InvalidDataException) { }
+
+if (args.Contains("--update-live"))
+{
+    using var liveUpdates = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+    liveUpdates.DefaultRequestHeaders.UserAgent.ParseAdd("APODWallpaperForWindows-Tests/0.1.2");
+    var update = await new UpdateService(liveUpdates).CheckAsync(new Version(0, 1, 0), CancellationToken.None);
+    Assert(update is not null, "live GitHub release found");
+    var downloaded = await new UpdateService(liveUpdates).DownloadAsync(update!, CancellationToken.None);
+    try { Assert(new FileInfo(downloaded).Length > 1_000_000, "live installer downloaded and verified"); }
+    finally { Directory.Delete(Path.GetDirectoryName(downloaded)!, recursive: true); }
+    Console.WriteLine($"Live update {update!.Tag} downloaded and verified.");
+}
 
 if (args.Contains("--live"))
 {
