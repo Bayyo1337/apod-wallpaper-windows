@@ -1,0 +1,87 @@
+using System.Drawing.Imaging;
+using System.Net;
+using System.Net.Http.Headers;
+using APODWallpaper;
+
+var requests = new List<string>();
+using var image = new Bitmap(2, 2);
+using var jpeg = new MemoryStream();
+image.Save(jpeg, ImageFormat.Jpeg);
+var imageBytes = jpeg.ToArray();
+
+using var client = new HttpClient(new FakeHandler(request =>
+{
+    requests.Add(request.RequestUri!.ToString());
+    if (request.RequestUri!.AbsolutePath.EndsWith("apod-basic"))
+        return Json("""
+            [
+              {"date":"2026-12-21","title":"Video","media_type":"video","hdurl":"","url":"https://science.nasa.gov/video"},
+              {"date":"2026-12-20","title":"Missing","media_type":"image","hdurl":"","url":"https://science.nasa.gov/missing"},
+              {"date":"2026-12-19","title":"Photo","media_type":"image","hdurl":"https://example.test/photo.jpg","url":"https://science.nasa.gov/photo"}
+            ]
+            """);
+    if (request.RequestUri!.AbsolutePath == "/photo.jpg")
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(imageBytes) };
+        response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        return response;
+    }
+    return new HttpResponseMessage(HttpStatusCode.NotFound);
+}));
+
+var service = new ApodService(client);
+var candidates = new List<ApodEntry>();
+await foreach (var entry in service.GetImageCandidatesAsync(CancellationToken.None)) candidates.Add(entry);
+Assert(candidates.Count == 1 && candidates[0].Date == "2026-12-19", "video and missing-image fallback");
+var temp = Path.Combine(Path.GetTempPath(), "apod-wallpaper-test-" + Guid.NewGuid() + ".jpg");
+try
+{
+    await service.DownloadJpegAsync(candidates[0], temp, CancellationToken.None);
+    using var decoded = Image.FromFile(temp);
+    Assert(decoded.Width == 2 && decoded.Height == 2, "image download and conversion");
+}
+finally { if (File.Exists(temp)) File.Delete(temp); }
+Assert(requests.Count == 2, "only one feed and one image request");
+Assert(DesktopWallpaper.GetMonitors().Count > 0, "Windows monitor enumeration");
+
+using var offlineClient = new HttpClient(new FakeHandler(_ => throw new HttpRequestException("offline")));
+var offline = new ApodService(offlineClient);
+try
+{
+    await foreach (var _ in offline.GetImageCandidatesAsync(CancellationToken.None)) { }
+    throw new Exception("offline case did not fail");
+}
+catch (HttpRequestException) { }
+
+if (args.Contains("--live"))
+{
+    using var liveHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+    await using var enumerator = new ApodService(liveHttp).GetImageCandidatesAsync(CancellationToken.None).GetAsyncEnumerator();
+    Assert(await enumerator.MoveNextAsync(), "live NASA feed has a usable image");
+    var liveTemp = Path.Combine(Path.GetTempPath(), "apod-wallpaper-live-" + Guid.NewGuid() + ".jpg");
+    try
+    {
+        await new ApodService(liveHttp).DownloadJpegAsync(enumerator.Current, liveTemp, CancellationToken.None);
+        using var decoded = Image.FromFile(liveTemp);
+        Assert(decoded.Width > 100 && decoded.Height > 100, "live NASA image download");
+        Console.WriteLine($"Live APOD {enumerator.Current.Date}: {decoded.Width}x{decoded.Height}.");
+    }
+    finally { if (File.Exists(liveTemp)) File.Delete(liveTemp); }
+}
+Console.WriteLine("All APOD service checks passed.");
+
+static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK)
+{
+    Content = new StringContent(value, System.Text.Encoding.UTF8, "application/json")
+};
+
+static void Assert(bool condition, string name)
+{
+    if (!condition) throw new Exception("Failed: " + name);
+}
+
+sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(respond(request));
+}
