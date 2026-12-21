@@ -27,7 +27,8 @@ internal sealed class TrayContext : ApplicationContext
     public TrayContext()
     {
         state = store.Load();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("APODWallpaperForWindows/1.0");
+        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"APODWallpaperForWindows/{version}");
         statusItem = new ToolStripMenuItem { Enabled = false };
         var menu = new ContextMenuStrip();
         menu.Items.Add(statusItem);

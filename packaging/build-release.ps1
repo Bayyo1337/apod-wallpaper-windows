@@ -1,4 +1,4 @@
-param([string]$Version = '1.0.0')
+param([string]$Version = '0.1.0')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $projectRoot 'APODWallpaper\APODWallpaper.csproj'

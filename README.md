@@ -4,7 +4,7 @@ A small tray app that sets the latest suitable [NASA Astronomy Picture of the Da
 
 ## Install
 
-Download `APODWallpaper-Setup-1.0.0-win-x64.exe` from the [Releases page](https://github.com/Bayyo1337/apod-wallpaper-windows/releases), then run it. The per-user installer needs no administrator privileges. It starts the app and registers it to start at sign-in. The first release is unsigned, so Windows SmartScreen may show a warning for a new download; review the publisher and source before continuing.
+Download `APODWallpaper-Setup-0.1.0-win-x64.exe` from the [Releases page](https://github.com/Bayyo1337/apod-wallpaper-windows/releases), then run it. The per-user installer needs no administrator privileges. It starts the app and registers it to start at sign-in. The first release is unsigned, so Windows SmartScreen may show a warning for a new download; review the publisher and source before continuing.
 
 Right-click the tray icon for **Check now**, **Open APOD**, **Settings**, and **Exit**. Double-click it to open settings. All monitors are selected by default, with **Fill** as the display mode. Windows applies that mode system-wide, including monitors not selected for APOD. The status menu item shows the last image, check time, or error. If the network is unavailable, the current wallpaper stays in place and the next check retries.
 
