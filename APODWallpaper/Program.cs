@@ -187,6 +187,7 @@ internal sealed class TrayContext : ApplicationContext
         checkingUpdates = true;
         checkUpdatesItem.Enabled = false;
         checkUpdatesItem.Text = "Checking for updates…";
+        var installNow = false;
         try
         {
             var update = await new UpdateService(http).CheckAsync(version, CancellationToken.None);
@@ -198,8 +199,10 @@ internal sealed class TrayContext : ApplicationContext
                 installUpdateItem.Text = $"Install update {update.Tag}";
                 if (newlyAvailable) tray.ShowBalloonTip(5000, "APOD Wallpaper",
                     $"Update {update.Tag} is available. Open the tray menu to install it.", ToolTipIcon.Info);
-                if (manual) MessageBox.Show($"Update {update.Tag} is available. Select Install update in the tray menu.",
-                    "APOD Wallpaper", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (manual) installNow = MessageBox.Show(
+                    $"Update {update.Tag} is available. Install it now?",
+                    "APOD Wallpaper", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes;
             }
             else if (manual)
                 MessageBox.Show("APOD Wallpaper is up to date.", "APOD Wallpaper",
@@ -216,6 +219,7 @@ internal sealed class TrayContext : ApplicationContext
             checkUpdatesItem.Enabled = true;
             checkUpdatesItem.Text = "Check for updates";
         }
+        if (installNow) await InstallUpdateAsync();
     }
 
     private async Task InstallUpdateAsync()

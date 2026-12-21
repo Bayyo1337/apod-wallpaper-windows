@@ -10,7 +10,7 @@ Right-click the tray icon to see the current image title, **Check now**, **Open 
 
 Double-click the tray icon to open settings. All monitors are selected by default, with **Fill** as the display mode. Windows applies that mode system-wide, including monitors not selected for APOD. **Start with Windows** reads and changes the same sign-in entry as the installer; changes take effect at the next sign-in and do not close the running app. If the network is unavailable, the current wallpaper stays in place and the next check retries.
 
-The app checks for new releases shortly after startup and every six hours. An available update appears as **Install update** in the tray menu and triggers a notification. You can also choose **Check for updates** at any time. Clicking **Install update** downloads the installer, verifies its SHA-256 checksum against the GitHub release, starts it, and closes the running app. The installer remains interactive and preserves the existing sign-in choice.
+The app checks for new releases shortly after startup and every six hours. An available update appears as **Install update** in the tray menu and triggers a notification. You can also choose **Check for updates** at any time; when an update is found, the dialog offers to install it immediately. Starting the update downloads the installer, verifies its SHA-256 checksum against the GitHub release, starts it, and closes the running app. The installer remains interactive and preserves the existing sign-in choice.
 
 Uninstall through Windows **Installed apps**. The uninstaller removes the sign-in entry and the app's local image and settings files. The app keeps only the current image and one reserve image under `%LOCALAPPDATA%\APODWallpaper`; it has no history or gallery.
 
