@@ -2,6 +2,10 @@
 
 This is a Windows tray app written in C#/.NET 10. Read [README.md](README.md) for user-facing behavior and [docs/architecture.md](docs/architecture.md) for the code and data flow. If `SESSION_HANDOFF.md` exists, read it for the current local state; it is a temporary note, not a release specification.
 
+## Collaboration
+
+When a task has independent parts, delegate suitable parts to lower-cost worker subagents whenever available. Give each worker a clear, bounded assignment; the primary agent integrates the results and verifies the final change. Handle small or tightly coupled edits directly when delegation would add more overhead than it saves.
+
 ## Where to work
 
 - `APODWallpaper/Program.cs`: tray menu, periodic APOD checks, automatic and manual update checks, installer launch.
