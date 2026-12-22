@@ -4,6 +4,12 @@ namespace APODWallpaper;
 
 public sealed class AppState
 {
+    public string Language { get; set; } = "auto";
+    public bool Notifications { get; set; }
+    public int HistoryDays { get; set; } = 7;
+    public Dictionary<string, string> MonitorImages { get; set; } = new();
+    public DateTimeOffset? PausedUntil { get; set; }
+    public ApodEntry? CurrentEntry { get; set; }
     public string? Date { get; set; }
     public string? Title { get; set; }
     public string? PageUrl { get; set; }
@@ -13,9 +19,9 @@ public sealed class AppState
     public WallpaperPosition Position { get; set; } = WallpaperPosition.Fill;
 }
 
-public sealed class StateStore
+public sealed class StateStore(string? directory = null)
 {
-    public string DirectoryPath { get; } = Path.Combine(
+    public string DirectoryPath { get; } = directory ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "APODWallpaper");
     public string CurrentImage => Path.Combine(DirectoryPath, "current.jpg");
     public string ReserveImage => Path.Combine(DirectoryPath, "reserve.jpg");
@@ -24,9 +30,22 @@ public sealed class StateStore
     public AppState Load()
     {
         Directory.CreateDirectory(DirectoryPath);
-        if (!File.Exists(StatePath)) return new AppState();
-        try { return JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new AppState(); }
-        catch (JsonException) { return new AppState(); }
+        return Read(StatePath) ?? Read(StatePath + ".bak") ?? new AppState();
+    }
+
+    private static AppState? Read(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var state = JsonSerializer.Deserialize<AppState>(File.ReadAllText(path));
+            if (state is null) return null;
+            state.MonitorImages ??= new();
+            if (state.HistoryDays is not (0 or 7 or 14 or 30)) state.HistoryDays = 7;
+            if (!Enum.IsDefined(state.Position)) state.Position = WallpaperPosition.Fill;
+            return state;
+        }
+        catch (JsonException) { return null; }
     }
 
     public void Save(AppState state)
@@ -34,25 +53,34 @@ public sealed class StateStore
         Directory.CreateDirectory(DirectoryPath);
         var temp = StatePath + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(state));
-        File.Move(temp, StatePath, overwrite: true);
+        if (Read(StatePath) is not null)
+            File.Replace(temp, StatePath, StatePath + ".bak");
+        else
+            File.Move(temp, StatePath, overwrite: true);
     }
 
-    public void Promote(string temp)
+    public void ApplyImage(string temp, Action<string> apply)
     {
-        if (File.Exists(ReserveImage)) File.Delete(ReserveImage);
-        if (File.Exists(CurrentImage)) File.Move(CurrentImage, ReserveImage);
-        try { File.Move(temp, CurrentImage); }
+        var hadImage = File.Exists(CurrentImage);
+        if (hadImage) File.Replace(temp, CurrentImage, ReserveImage);
+        else File.Move(temp, CurrentImage);
+        try { apply(CurrentImage); }
         catch
         {
-            if (File.Exists(ReserveImage)) File.Move(ReserveImage, CurrentImage);
+            if (hadImage) File.Move(ReserveImage, CurrentImage, overwrite: true);
+            else File.Delete(CurrentImage);
             throw;
         }
     }
+}
 
-    public void RestoreReserve()
+internal sealed class CheckSchedule
+{
+    private int failures;
+
+    internal TimeSpan Next(bool failed)
     {
-        if (!File.Exists(ReserveImage)) return;
-        if (File.Exists(CurrentImage)) File.Delete(CurrentImage);
-        File.Move(ReserveImage, CurrentImage);
+        failures = failed ? Math.Min(failures + 1, 4) : 0;
+        return TimeSpan.FromMinutes(failures switch { 1 => 5, 2 => 15, 3 => 30, _ => 60 });
     }
 }

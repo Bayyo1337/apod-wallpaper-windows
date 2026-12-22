@@ -4,7 +4,7 @@ namespace APODWallpaper;
 
 public enum WallpaperPosition { Center = 0, Tile = 1, Stretch = 2, Fit = 3, Fill = 4, Span = 5 }
 
-public sealed record MonitorInfo(string Id, string Label);
+public sealed record MonitorInfo(string Id, string Label, Rectangle Bounds = default);
 
 public static class DesktopWallpaper
 {
@@ -15,42 +15,58 @@ public static class DesktopWallpaper
         var desktop = Create();
         try
         {
-            desktop.GetMonitorDevicePathCount(out var count);
-            var result = new List<MonitorInfo>();
-            for (uint i = 0; i < count; i++)
-            {
-                desktop.GetMonitorDevicePathAt(i, out var id);
-                result.Add(new MonitorInfo(id, $"Monitor {i + 1}"));
-            }
-            return result;
+            return ConnectedMonitors(desktop);
         }
         finally { Marshal.ReleaseComObject(desktop); }
     }
 
-    public static void Apply(string imagePath, List<string>? selectedIds, WallpaperPosition position)
+    private static List<MonitorInfo> ConnectedMonitors(IDesktopWallpaper desktop)
+    {
+        desktop.GetMonitorDevicePathCount(out var count);
+        var result = new List<MonitorInfo>();
+        for (uint i = 0; i < count; i++)
+        {
+            desktop.GetMonitorDevicePathAt(i, out var id);
+            // GetMonitorRECT returns S_FALSE for a previously connected screen.
+            if (desktop.GetMonitorRECT(id, out var rect) != 0) continue;
+            var bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            result.Add(new MonitorInfo(id, $"Monitor {result.Count + 1}", bounds));
+        }
+        return result;
+    }
+
+    public static void Apply(string imagePath, List<string>? selectedIds, WallpaperPosition position,
+        Dictionary<string, string>? monitorImages = null)
     {
         var desktop = Create();
         try
         {
+            var targets = ConnectedMonitors(desktop)
+                .Where(m => selectedIds is null || selectedIds.Contains(m.Id, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (targets.Count == 0) throw new InvalidOperationException("No selected monitor is connected.");
+            var overrides = new Dictionary<string, string>(monitorImages ?? [], StringComparer.OrdinalIgnoreCase);
             desktop.SetPosition(position);
-            if (selectedIds is null)
+            if (selectedIds is null && (overrides.Count == 0 || position == WallpaperPosition.Span))
             {
                 desktop.SetWallpaper(null, imagePath);
                 return;
             }
-            desktop.GetMonitorDevicePathCount(out var count);
-            var matched = 0;
-            for (uint i = 0; i < count; i++)
+            foreach (var target in targets)
             {
-                desktop.GetMonitorDevicePathAt(i, out var id);
-                if (!selectedIds.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
-                desktop.SetWallpaper(id, imagePath);
-                matched++;
+                var fixedImage = overrides.GetValueOrDefault(target.Id);
+                desktop.SetWallpaper(target.Id, position != WallpaperPosition.Span && File.Exists(fixedImage)
+                    ? fixedImage : imagePath);
             }
-            if (matched == 0) throw new InvalidOperationException("No selected monitor is connected.");
         }
         finally { Marshal.ReleaseComObject(desktop); }
     }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MonitorRect
+{
+    public int Left, Top, Right, Bottom;
 }
 
 [ComImport, Guid("C2CF3110-460E-4FC1-B9D0-8A1C0C9CC4BD")]
@@ -67,7 +83,8 @@ internal interface IDesktopWallpaper
     void GetMonitorDevicePathAt(uint monitorIndex,
         [MarshalAs(UnmanagedType.LPWStr)] out string monitorId);
     void GetMonitorDevicePathCount(out uint count);
-    void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId, out System.Drawing.Rectangle rect);
+    [PreserveSig]
+    int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId, out MonitorRect rect);
     void SetBackgroundColor(uint color);
     void GetBackgroundColor(out uint color);
     void SetPosition(WallpaperPosition position);
