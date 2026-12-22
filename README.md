@@ -2,7 +2,7 @@
 
 A small tray app that sets the latest suitable [NASA Astronomy Picture of the Day](https://science.nasa.gov/apod/) as the desktop wallpaper on Windows 10 or 11. It checks on sign-in and every hour. Video days and entries without a usable image fall back to the most recent available image in the APOD archive.
 
-**[Download for Windows x64](https://github.com/Bayyo1337/apod-wallpaper-windows/releases/latest)** · [Release notes / Versionshinweise](docs/releases/v0.2.0.md) · [Architecture](docs/architecture.md)
+**[Download for Windows x64](https://github.com/Bayyo1337/apod-wallpaper-windows/releases/latest)** · [Release notes / Versionshinweise](docs/releases/v0.2.0.md) · [Development](docs/development.md) · [Architecture](docs/architecture.md)
 
 ## Install
 
