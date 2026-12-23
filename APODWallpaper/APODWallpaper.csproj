@@ -1,15 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationIcon>../assets/apod-wallpaper.ico</ApplicationIcon>
-    <AssemblyName>APODWallpaper</AssemblyName>
-    <Version>0.2.0</Version>
-  </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="APODWallpaper.Tests" />
-  </ItemGroup>
+   <PropertyGroup>
+      <OutputType>WinExe</OutputType>
+      <TargetFramework>net10.0-windows</TargetFramework>
+      <UseWindowsForms>true</UseWindowsForms>
+      <ApplicationIcon>../assets/apod-wallpaper.ico</ApplicationIcon>
+      <AssemblyName>APODWallpaper</AssemblyName>
+      <Version>0.2.0</Version>
+   </PropertyGroup>
+
+   <ItemGroup>
+      <InternalsVisibleTo Include="APODWallpaper.Tests" />
+   </ItemGroup>
 </Project>

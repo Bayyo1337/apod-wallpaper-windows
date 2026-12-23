@@ -22,13 +22,13 @@ App files below are relative to `APODWallpaper/`.
 
 | Area | Files and responsibilities |
 | --- | --- |
-| Tray and scheduling | `Program.cs` coordinates checks, manual selections, pauses, notifications and dialogs. `ApodNavigation.cs` resolves the current title and NASA link. |
-| NASA archive | `ApodService.cs` handles the feed, date and random lookups, metadata, original downloads and JPEG conversion. |
-| Local state | `AppState.cs` contains settings, backup recovery, wallpaper rollback and the retry schedule. |
-| Gallery | `GalleryStore.cs` manages history, retention and favorites. `GalleryForm.cs` handles browsing, previews and export. |
-| Windows integration | `SettingsForm.cs` edits preferences. `DesktopWallpaper.cs` handles COM and per-monitor images. `AutoStart.cs` manages the per-user Run entry. |
-| Appearance | `ApodTheme.cs`, `ApodTrayMenu.cs` and `ApodMessageDialog.cs` provide shared styling and dialogs. |
-| Updates | `UpdateService.cs` checks GitHub releases and verifies downloads. `UpdateForm.cs` shows notes, handles cancellation and launches the verified installer. |
+| Tray and scheduling | `Program.cs` starts the single-instance app. `UI/TrayContext*.cs` coordinates checks, manual selections, pauses, notifications and dialogs. `Services/ApodNavigation.cs` resolves the current title and NASA link. |
+| NASA archive | `Services/ApodService.cs` handles the feed, date and random lookups, metadata, original downloads and JPEG conversion. |
+| Local state | `Models/AppState.cs`, `Storage/StateStore.cs` and `Services/CheckSchedule.cs` contain settings, backup recovery, wallpaper rollback and the retry schedule. |
+| Gallery | `Storage/GalleryStore.cs` manages history, retention and favorites. `UI/GalleryForm.cs` handles browsing, previews and export. |
+| Windows integration | `UI/SettingsForm.cs` edits preferences. `Interop/DesktopWallpaper.cs` handles COM and per-monitor images. `Interop/AutoStart.cs` manages the per-user Run entry. |
+| Appearance | `UI/ApodTheme.cs`, `UI/ApodHeaderPanel.cs`, `UI/ApodTrayMenu*.cs` and `UI/ApodMessageDialog.cs` provide shared styling and dialogs. |
+| Updates | `Services/UpdateService.cs` checks GitHub releases and verifies downloads. `UI/UpdateForm.cs` shows notes, handles cancellation and launches the verified installer. |
 
 Packaging lives in `packaging/`, artwork in `assets/` and automated checks in `tests/APODWallpaper.Tests/`.
 
@@ -48,7 +48,7 @@ Run the test executable from the repository root in PowerShell after code change
 dotnet run --project tests/APODWallpaper.Tests/APODWallpaper.Tests.csproj -c Release
 ```
 
-- Add regression coverage in `Program.cs` or `ArchiveChecks.cs` in the test project. Prefer fake HTTP responses and temporary directories.
+- Add regression coverage in `tests/APODWallpaper.Tests/Suites/`. Prefer fake HTTP responses, injected clocks, fake COM doubles and temporary directories.
 - For network tests, append `-- --live` for NASA or `-- --update-live` to download and verify the current public installer without running it.
 - Report skipped desktop COM checks separately. Monitor detection alone does not verify wallpaper changes.
 - For packaging or release work, run `./packaging/build-release.ps1` with Inno Setup 6 installed. Keep generated `publish/` and `artifacts/` out of Git.

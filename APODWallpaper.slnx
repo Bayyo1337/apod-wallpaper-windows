@@ -1,0 +1,20 @@
+<Solution>
+   <Folder Name="/Additional Files/">
+      <File Path=".editorconfig" />
+      <File Path=".gitignore" />
+      <File Path="AGENTS.md" />
+      <File Path="Directory.Build.props" />
+      <File Path="LICENSE" />
+      <File Path="README.md" />
+   </Folder>
+   <Folder Name="/Packaging/">
+      <File Path="packaging/APODWallpaper.iss" />
+      <File Path="packaging/build-release.ps1" />
+   </Folder>
+   <Folder Name="/App/">
+      <Project Path="APODWallpaper/APODWallpaper.csproj" />
+   </Folder>
+   <Folder Name="/Tests/">
+      <Project Path="tests/APODWallpaper.Tests/APODWallpaper.Tests.csproj" />
+   </Folder>
+</Solution>
