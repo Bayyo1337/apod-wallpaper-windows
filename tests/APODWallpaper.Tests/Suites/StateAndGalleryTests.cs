@@ -5,9 +5,11 @@ internal static class StateAndGalleryTests
    internal static void RunAll()
    {
       StateStoreSavesLoadsAndRecoversFromCorruptJson();
+      StateStoreRetriesTransientLockAndThrowsOnPersistentLock();
       StateStoreNormalizesInvalidFieldsOnLoad();
       StateStoreRollsBackImageOnApplyFailureAndRetainsReserve();
       GalleryStoreTracksFavoritesDeduplicatesAndMergesMetadata();
+      GalleryStorePreservesFavoriteOnLockedMetadataAndSkipsUnreadableItems();
       GalleryStoreTrimsDeterministicallyWithInjectedClock();
       GalleryStoreIgnoresCorruptMetadataAndRejectsInvalidDates();
       CheckScheduleBacksOffAndResetsOnSuccess();
@@ -42,6 +44,103 @@ internal static class StateAndGalleryTests
 
          store.Save(settings);
          TestAssert.Equal("en", store.Load().Language, "save after backup recovery");
+      }
+      finally
+      {
+         scratch.Delete(recursive: true);
+      }
+   }
+
+   private static void StateStoreRetriesTransientLockAndThrowsOnPersistentLock()
+   {
+      var scratch = Directory.CreateTempSubdirectory("APOD-state-lock-");
+
+      try
+      {
+         var settingsPath = Path.Combine(scratch.FullName, "settings.json");
+         var backupPath = settingsPath + ".bak";
+         var store = new StateStore(scratch.FullName, static _ => { });
+         var settings = new AppState
+         {
+            Language = "de",
+            HistoryDays = 14,
+            MonitorIds = ["monitor-1"]
+         };
+
+         store.Save(settings);
+
+         var transientRetries = 0;
+         FileStream? transientLock = File.Open(settingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+         try
+         {
+            var retryingStore = new StateStore(scratch.FullName, _ =>
+            {
+               transientRetries++;
+
+               if (transientRetries == 2)
+               {
+                  transientLock?.Dispose();
+                  transientLock = null;
+               }
+            });
+
+            var recoveredAfterRetry = retryingStore.Load();
+
+            TestAssert.Equal(2, transientRetries, "transient lock retried until unlocked");
+            TestAssert.Equal("de", recoveredAfterRetry.Language, "language preserved after transient lock");
+            TestAssert.True(
+               recoveredAfterRetry.MonitorIds is ["monitor-1"],
+               "single monitor preserved after transient lock");
+         }
+         finally
+         {
+            transientLock?.Dispose();
+         }
+
+         var persistentRetries = 0;
+         var persistentStore = new StateStore(scratch.FullName, _ => persistentRetries++);
+
+         using (File.Open(settingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+         {
+            TestAssert.Expect<IOException>(
+               () => persistentStore.Load(),
+               "persistent lock throws instead of returning defaults");
+
+            TestAssert.Equal(3, persistentRetries, "persistent lock exhausted retries");
+
+            TestAssert.Expect<IOException>(
+               () => persistentStore.Save(new AppState { Language = "en" }),
+               "save aborts when existing settings are locked");
+         }
+
+         var afterUnlock = store.Load();
+         TestAssert.Equal("de", afterUnlock.Language, "language preserved after persistent lock release");
+         TestAssert.True(
+            afterUnlock.MonitorIds is ["monitor-1"],
+            "single monitor preserved after persistent lock release");
+
+         store.Save(new AppState
+         {
+            Language = "en",
+            HistoryDays = 30,
+            MonitorIds = ["monitor-2"]
+         });
+
+         File.WriteAllText(settingsPath, "{");
+
+         using (File.Open(backupPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+         {
+            TestAssert.Expect<IOException>(
+               () => persistentStore.Load(),
+               "locked backup throws when primary is malformed");
+         }
+
+         var recoveredFromBackup = store.Load();
+         TestAssert.Equal("de", recoveredFromBackup.Language, "backup still recovered for malformed JSON");
+         TestAssert.True(
+            recoveredFromBackup.MonitorIds is ["monitor-1"],
+            "backup monitor selection recovered for malformed JSON");
       }
       finally
       {
@@ -156,6 +255,115 @@ internal static class StateAndGalleryTests
 
          gallery.Trim(0);
          TestAssert.Equal(0, gallery.Items().Count, "favorites-only mode clears non-favorites");
+      }
+      finally
+      {
+         scratch.Delete(recursive: true);
+      }
+   }
+
+   private static void GalleryStorePreservesFavoriteOnLockedMetadataAndSkipsUnreadableItems()
+   {
+      var scratch = Directory.CreateTempSubdirectory("APOD-gallery-lock-");
+
+      try
+      {
+         var imagePath = Path.Combine(scratch.FullName, "current.jpg");
+         File.WriteAllBytes(imagePath, TestImages.CreateJpeg(2, 2));
+
+         var baseTime = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+         var clock = new FakeTimeProvider(baseTime);
+         var gallery = new GalleryStore(scratch.FullName, clock, static _ => { });
+         var favoriteEntry = new ApodEntry(
+            "2026-12-19",
+            "Nebula",
+            "image",
+            "https://example.test/photo.jpg",
+            "https://science.nasa.gov/photo",
+            Explanation: "Rich details",
+            Copyright: "ESA/NASA");
+
+         var secondEntry = new ApodEntry(
+            "2026-12-18",
+            "Galaxy",
+            "image",
+            "https://example.test/galaxy.jpg",
+            "https://science.nasa.gov/galaxy");
+
+         gallery.Add(favoriteEntry, imagePath);
+         TestAssert.True(gallery.ToggleFavorite(favoriteEntry, imagePath), "favorite enabled");
+         gallery.Add(secondEntry, imagePath);
+
+         var metadataPath = Path.Combine(scratch.FullName, "gallery", "2026-12-19.json");
+         var clockCalled = false;
+         var persistentRetries = 0;
+         FileStream? persistentLock = File.Open(metadataPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+         try
+         {
+            var unlockOnClock = new CallbackTimeProvider(baseTime.AddHours(1), () =>
+            {
+               clockCalled = true;
+               persistentLock?.Dispose();
+               persistentLock = null;
+            });
+
+            var lockedGallery = new GalleryStore(scratch.FullName, unlockOnClock, _ => persistentRetries++);
+
+            TestAssert.Expect<IOException>(
+               () => lockedGallery.Add(favoriteEntry with { Explanation = null, Copyright = null }, imagePath),
+               "add aborts on locked metadata instead of clearing favorite");
+
+            TestAssert.True(!clockCalled, "write timestamp not reached after locked metadata read failure");
+            TestAssert.Equal(3, persistentRetries, "locked metadata retried before aborting");
+
+            TestAssert.Expect<IOException>(
+               () => lockedGallery.ToggleFavorite(favoriteEntry, imagePath),
+               "toggle favorite aborts on locked metadata");
+
+            var visibleWhileLocked = lockedGallery.Items();
+            TestAssert.Equal(1, visibleWhileLocked.Count, "gallery list skips locked metadata entry");
+            TestAssert.Equal("2026-12-18", visibleWhileLocked[0].Entry.Date, "readable gallery entry still listed");
+         }
+         finally
+         {
+            persistentLock?.Dispose();
+         }
+
+         TestAssert.True(gallery.IsFavorite(favoriteEntry), "favorite preserved after locked add abort");
+
+         var transientRetries = 0;
+         FileStream? transientLock = File.Open(metadataPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+         try
+         {
+            var retryingGallery = new GalleryStore(scratch.FullName, clock, _ =>
+            {
+               transientRetries++;
+
+               if (transientRetries == 2)
+               {
+                  transientLock?.Dispose();
+                  transientLock = null;
+               }
+            });
+
+            retryingGallery.Add(favoriteEntry with { Explanation = null, Copyright = null }, imagePath);
+            TestAssert.Equal(2, transientRetries, "transient metadata lock retried until unlocked");
+         }
+         finally
+         {
+            transientLock?.Dispose();
+         }
+
+         TestAssert.True(gallery.IsFavorite(favoriteEntry), "favorite preserved after transient retry add");
+
+         var updated = gallery.Items().Single(i => string.Equals(i.Entry.Date, "2026-12-19", StringComparison.Ordinal));
+         TestAssert.Equal("Rich details", updated.Entry.Explanation, "explanation preserved after transient retry add");
+         TestAssert.Equal("ESA/NASA", updated.Entry.Copyright, "copyright preserved after transient retry add");
+
+         gallery.Trim(0);
+         TestAssert.True(gallery.Items().Single().Favorite, "favorite still survives trim");
       }
       finally
       {

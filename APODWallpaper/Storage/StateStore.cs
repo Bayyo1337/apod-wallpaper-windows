@@ -7,6 +7,8 @@ namespace APODWallpaper;
 /// </summary>
 public sealed class StateStore
 {
+   private readonly Action<TimeSpan> retryWait;
+
    /// <summary>Gets the root data directory path used by the store.</summary>
    public string DirectoryPath { get; }
 
@@ -22,7 +24,15 @@ public sealed class StateStore
 
    /// <summary>Initializes a new <see cref="StateStore"/> targeting the specified or default local app data directory.</summary>
    public StateStore(string? directory = null)
+      : this(directory, Thread.Sleep)
    {
+   }
+
+   internal StateStore(string? directory, Action<TimeSpan> retryWait)
+   {
+      ArgumentNullException.ThrowIfNull(retryWait);
+
+      this.retryWait = retryWait;
       DirectoryPath = directory ?? Path.Combine(
          Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
          "APODWallpaper");
@@ -121,7 +131,9 @@ public sealed class StateStore
       }
    }
 
-   private static AppState? Read(string path)
+   private AppState? Read(string path) => FileReadRetry.Execute(() => ReadOnce(path), retryWait);
+
+   private static AppState? ReadOnce(string path)
    {
       if (!File.Exists(path))
       {
@@ -142,7 +154,15 @@ public sealed class StateStore
 
          return state;
       }
-      catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+      catch (FileNotFoundException)
+      {
+         return null;
+      }
+      catch (DirectoryNotFoundException)
+      {
+         return null;
+      }
+      catch (JsonException)
       {
          return null;
       }

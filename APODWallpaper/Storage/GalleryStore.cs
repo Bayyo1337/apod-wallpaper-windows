@@ -7,19 +7,27 @@ internal sealed class GalleryStore
 {
    private readonly string folder;
    private readonly TimeProvider timeProvider;
+   private readonly Action<TimeSpan> retryWait;
 
    internal GalleryStore(string directoryPath)
-      : this(directoryPath, TimeProvider.System)
+      : this(directoryPath, TimeProvider.System, Thread.Sleep)
    {
    }
 
    internal GalleryStore(string directoryPath, TimeProvider timeProvider)
+      : this(directoryPath, timeProvider, Thread.Sleep)
+   {
+   }
+
+   internal GalleryStore(string directoryPath, TimeProvider timeProvider, Action<TimeSpan> retryWait)
    {
       ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
       ArgumentNullException.ThrowIfNull(timeProvider);
+      ArgumentNullException.ThrowIfNull(retryWait);
 
       folder = Path.GetFullPath(Path.Combine(directoryPath, "gallery"));
       this.timeProvider = timeProvider;
+      this.retryWait = retryWait;
    }
 
    internal string ImagePath(ApodEntry entry) => PathFor(entry, ".jpg");
@@ -35,7 +43,7 @@ internal sealed class GalleryStore
 
       foreach (var metadataPath in Directory.EnumerateFiles(folder, "*.json"))
       {
-         var item = Read(metadataPath);
+         var item = Read(metadataPath, ignoreIoErrors: true);
 
          if (item is not null && File.Exists(ImagePath(item.Entry)))
          {
@@ -48,7 +56,7 @@ internal sealed class GalleryStore
       return items;
    }
 
-   internal bool IsFavorite(ApodEntry entry) => Read(PathFor(entry, ".json"))?.Favorite == true;
+   internal bool IsFavorite(ApodEntry entry) => Read(PathFor(entry, ".json"), ignoreIoErrors: false)?.Favorite == true;
 
    internal void Add(ApodEntry entry, string imagePath) => Store(entry, imagePath, toggle: false);
 
@@ -98,7 +106,24 @@ internal sealed class GalleryStore
       return Path.Combine(folder, string.Concat(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), extension));
    }
 
-   private GalleryItem? Read(string path)
+   private GalleryItem? Read(string path, bool ignoreIoErrors)
+   {
+      if (ignoreIoErrors)
+      {
+         try
+         {
+            return ReadOnce(path);
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            return null;
+         }
+      }
+
+      return FileReadRetry.Execute(() => ReadOnce(path), retryWait);
+   }
+
+   private GalleryItem? ReadOnce(string path)
    {
       if (!File.Exists(path))
       {
@@ -121,7 +146,19 @@ internal sealed class GalleryStore
             ? item
             : null;
       }
-      catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+      catch (FileNotFoundException)
+      {
+         return null;
+      }
+      catch (DirectoryNotFoundException)
+      {
+         return null;
+      }
+      catch (JsonException)
+      {
+         return null;
+      }
+      catch (InvalidDataException)
       {
          return null;
       }
@@ -136,7 +173,7 @@ internal sealed class GalleryStore
       var metadata = PathFor(entry, ".json");
       Directory.CreateDirectory(folder);
 
-      var prior = Read(metadata);
+      var prior = Read(metadata, ignoreIoErrors: false);
       var favorite = toggle ^ (prior?.Favorite ?? false);
       var added = toggle && prior is not null ? prior.AddedUtc : timeProvider.GetUtcNow();
 

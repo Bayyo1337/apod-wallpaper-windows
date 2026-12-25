@@ -44,6 +44,7 @@ internal sealed class GalleryForm : Form
    private readonly Button deleteButton;
 
    private int decoderUsers = 1;
+   private int disposed;
    private int listVersion;
    private int previewVersion;
 
@@ -267,7 +268,7 @@ internal sealed class GalleryForm : Form
 
    private async Task<Bitmap?> DecodeAsync(ApodEntry entry, int version, bool thumbnail)
    {
-      if (!TryAddDecoderRef())
+      if (Volatile.Read(ref disposed) != 0 || !TryAddDecoderRef())
       {
          return null;
       }
@@ -539,7 +540,7 @@ internal sealed class GalleryForm : Form
 
    protected override void Dispose(bool disposing)
    {
-      if (disposing)
+      if (disposing && Interlocked.Exchange(ref disposed, 1) == 0)
       {
          formLifetime.Cancel();
          formLifetime.Dispose();

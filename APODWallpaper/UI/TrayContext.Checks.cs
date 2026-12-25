@@ -34,7 +34,7 @@ internal sealed partial class TrayContext
       });
    }
 
-   private async Task CheckAsync(bool manual = false, bool random = false, DateOnly? date = null)
+   internal async Task CheckAsync(bool manual = false, bool random = false, DateOnly? date = null)
    {
       if (checking || exiting)
       {
@@ -51,23 +51,24 @@ internal sealed partial class TrayContext
 
       timer.Stop();
       checking = true;
-
-      if (manual)
-      {
-         state.PausedUntil = null;
-      }
-
-      statusItem.Text = T("Checking NASA APOD…", "NASA APOD wird geprüft…");
-      Directory.CreateDirectory(store.DirectoryPath);
-      var temp = FileCleanup.CreateUniqueTempPath(store.DirectoryPath, "download");
-
-      using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-      timeout.CancelAfter(TimeSpan.FromMinutes(3));
-      var token = timeout.Token;
+      string? temp = null;
 
       try
       {
+         if (manual)
+         {
+            state.PausedUntil = null;
+         }
+
+         statusItem.Text = T("Checking NASA APOD…", "NASA APOD wird geprüft…");
          state.LastError = null;
+
+         Directory.CreateDirectory(store.DirectoryPath);
+         temp = FileCleanup.CreateUniqueTempPath(store.DirectoryPath, "download");
+
+         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+         timeout.CancelAfter(TimeSpan.FromMinutes(3));
+         var token = timeout.Token;
 
          if (archive)
          {
@@ -173,7 +174,7 @@ internal sealed partial class TrayContext
    {
       store.ApplyImage(
          temp,
-         path => DesktopWallpaper.Apply(path, state.MonitorIds, state.Position, state.MonitorImages));
+         path => applyWallpaper(path, state.MonitorIds, state.Position, state.MonitorImages));
 
       state.CurrentEntry = entry;
       state.Date = entry.Date;

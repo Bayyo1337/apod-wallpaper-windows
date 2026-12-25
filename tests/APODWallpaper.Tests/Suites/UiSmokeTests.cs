@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace APODWallpaper.Tests;
 
 internal static class UiSmokeTests
@@ -7,6 +9,8 @@ internal static class UiSmokeTests
    internal static void RunAll()
    {
       FormsInitializeInGermanAndEnglishOnStaThread();
+      GalleryFormDisposeIsIdempotentOnStaThread();
+      TrayContextRecoversFromTemporaryDirectoryFailureOnStaThread();
    }
 
    private static void FormsInitializeInGermanAndEnglishOnStaThread()
@@ -97,6 +101,159 @@ internal static class UiSmokeTests
          if (failure is not null)
          {
             throw new TestAssertionException("Form initialization failed", failure);
+         }
+      }
+      finally
+      {
+         scratch.Delete(recursive: true);
+      }
+   }
+
+   private static void GalleryFormDisposeIsIdempotentOnStaThread()
+   {
+      var scratch = Directory.CreateTempSubdirectory("APOD-gallery-dispose-");
+
+      try
+      {
+         var gallery = new GalleryStore(scratch.FullName);
+         Exception? failure = null;
+
+         var thread = new Thread(() =>
+         {
+            try
+            {
+               using var galleryForm = new GalleryForm(gallery, german: false);
+               galleryForm.Dispose();
+               TestAssert.True(galleryForm.IsDisposed, "gallery form disposed on first call");
+            }
+            catch (Exception ex)
+            {
+               failure = ex;
+            }
+         });
+
+         thread.SetApartmentState(ApartmentState.STA);
+         thread.Start();
+         thread.Join();
+
+         if (failure is not null)
+         {
+            throw new TestAssertionException("Repeated GalleryForm disposal failed", failure);
+         }
+      }
+      finally
+      {
+         scratch.Delete(recursive: true);
+      }
+   }
+
+   private static void TrayContextRecoversFromTemporaryDirectoryFailureOnStaThread()
+   {
+      var scratch = Directory.CreateTempSubdirectory("APOD-tray-recovery-");
+
+      try
+      {
+         var dataDir = Path.Combine(scratch.FullName, "data");
+         var store = new StateStore(dataDir, static _ => { });
+         var imageBytes = TestImages.CreateJpeg(2, 2);
+         var appliedPaths = new List<string>();
+         var shownErrors = new List<string>();
+         Exception? failure = null;
+
+         var thread = new Thread(() =>
+         {
+            try
+            {
+               SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+
+               using var http = new HttpClient(new FakeHttpHandler(request =>
+               {
+                  if (request.RequestUri!.AbsolutePath.EndsWith("apod-basic", StringComparison.Ordinal))
+                  {
+                     return TestHttpResponses.Json("""
+                        [
+                           {"date":"2026-12-20","title":"Recovered Starfield","media_type":"image","hdurl":"https://example.test/starfield.jpg","url":"https://science.nasa.gov/starfield"}
+                        ]
+                        """);
+                  }
+
+                  if (string.Equals(request.RequestUri!.AbsolutePath, "/starfield.jpg", StringComparison.Ordinal))
+                  {
+                     return TestHttpResponses.Bytes(imageBytes, "image/jpeg");
+                  }
+
+                  return new HttpResponseMessage(HttpStatusCode.NotFound);
+               }));
+
+               using var trayContext = new TrayContext(
+                  store,
+                  http,
+                  (path, _, _, _) => appliedPaths.Add(path),
+                  shownErrors.Add,
+                  startTimers: false,
+                  showTrayIcon: false);
+
+               async void RunScenarioAsync()
+               {
+                  try
+                  {
+                     Directory.Delete(dataDir, recursive: true);
+                     File.WriteAllText(dataDir, "block-directory-creation");
+
+                     await trayContext.CheckAsync();
+
+                     TestAssert.True(!trayContext.IsChecking, "checking flag cleared after directory failure");
+                     TestAssert.True(trayContext.IsCheckTimerEnabled, "retry timer scheduled after directory failure");
+                     TestAssert.Equal(5 * 60 * 1000, trayContext.CheckTimerIntervalMs, "first retry backoff is 5 minutes");
+                     TestAssert.True(trayContext.LastError is not null, "directory failure recorded in last error");
+                     TestAssert.Equal(0, shownErrors.Count, "background check error does not show modal dialog");
+                     TestAssert.Equal(0, appliedPaths.Count, "no wallpaper applied during directory failure");
+
+                     await trayContext.CheckAsync(manual: true);
+
+                     TestAssert.True(!trayContext.IsChecking, "checking flag cleared after manual directory failure");
+                     TestAssert.True(trayContext.IsCheckTimerEnabled, "retry timer rescheduled after manual directory failure");
+                     TestAssert.Equal(15 * 60 * 1000, trayContext.CheckTimerIntervalMs, "second retry backoff is 15 minutes");
+                     TestAssert.Equal(1, shownErrors.Count, "manual check error reported");
+
+                     File.Delete(dataDir);
+
+                     await trayContext.CheckAsync();
+
+                     TestAssert.True(!trayContext.IsChecking, "checking flag cleared after recovery check");
+                     TestAssert.True(trayContext.LastError is null, "last error cleared after recovery check");
+                     TestAssert.True(trayContext.IsCheckTimerEnabled, "hourly timer scheduled after recovery");
+                     TestAssert.Equal(60 * 60 * 1000, trayContext.CheckTimerIntervalMs, "schedule reset to 60 minutes");
+                     TestAssert.Equal(1, appliedPaths.Count, "subsequent check applied wallpaper");
+                     TestAssert.True(File.Exists(store.CurrentImage), "current wallpaper written after recovery");
+                     TestAssert.Equal("2026-12-20", store.Load().Date, "recovered APOD date persisted");
+                  }
+                  catch (Exception ex)
+                  {
+                     failure = ex;
+                  }
+                  finally
+                  {
+                     trayContext.ExitThread();
+                  }
+               }
+
+               SynchronizationContext.Current!.Post(_ => RunScenarioAsync(), null);
+               Application.Run(trayContext);
+            }
+            catch (Exception ex)
+            {
+               failure = ex;
+            }
+         });
+
+         thread.SetApartmentState(ApartmentState.STA);
+         thread.Start();
+         thread.Join();
+
+         if (failure is not null)
+         {
+            throw new TestAssertionException("TrayContext directory recovery test failed", failure);
          }
       }
       finally

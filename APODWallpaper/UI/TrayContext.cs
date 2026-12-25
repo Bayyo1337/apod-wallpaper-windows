@@ -10,13 +10,16 @@ internal sealed partial class TrayContext : ApplicationContext
    private const int UpdateCheckIntervalMs = 6 * 60 * 60 * 1000;
    private const int MaxTrayTextLength = 63;
 
-   private readonly StateStore store = new();
+   private readonly StateStore store;
    private readonly AppState state;
    private readonly GalleryStore gallery;
    private readonly Version version;
    private readonly HttpClient http;
+   private readonly bool ownsHttpClient;
    private readonly ApodService apodService;
    private readonly UpdateService updateService;
+   private readonly Action<string, List<string>?, WallpaperPosition, Dictionary<string, string>> applyWallpaper;
+   private readonly Action<string>? showErrorOverride;
    private readonly CheckSchedule schedule = new();
    private readonly CancellationTokenSource lifetime = new();
    private readonly ContextMenuStrip menu = new();
@@ -49,16 +52,49 @@ internal sealed partial class TrayContext : ApplicationContext
 
    private bool Paused => state.PausedUntil > DateTimeOffset.Now;
 
+   internal bool IsChecking => checking;
+
+   internal bool IsCheckTimerEnabled => timer.Enabled;
+
+   internal int CheckTimerIntervalMs => timer.Interval;
+
+   internal string? LastError => state.LastError;
+
    private ApodEntry? Current => state.Date is null || !File.Exists(store.CurrentImage)
       ? null
       : state.CurrentEntry ?? new ApodEntry(state.Date, state.Title ?? state.Date, "image", null, state.PageUrl);
 
    internal TrayContext()
+      : this(
+         new StateStore(),
+         httpClient: null,
+         DesktopWallpaper.Apply,
+         showErrorOverride: null,
+         startTimers: true,
+         showTrayIcon: true)
    {
+   }
+
+   internal TrayContext(
+      StateStore store,
+      HttpClient? httpClient,
+      Action<string, List<string>?, WallpaperPosition, Dictionary<string, string>> applyWallpaper,
+      Action<string>? showErrorOverride = null,
+      bool startTimers = false,
+      bool showTrayIcon = false)
+   {
+      ArgumentNullException.ThrowIfNull(store);
+      ArgumentNullException.ThrowIfNull(applyWallpaper);
+
+      this.store = store;
+      this.applyWallpaper = applyWallpaper;
+      this.showErrorOverride = showErrorOverride;
+
       state = store.Load();
       gallery = new GalleryStore(store.DirectoryPath);
       version = typeof(Program).Assembly.GetName().Version ?? Program.FallbackVersion;
-      http = HttpClientFactory.Create(version);
+      ownsHttpClient = httpClient is null;
+      http = httpClient ?? HttpClientFactory.Create(version);
       apodService = new ApodService(http);
       updateService = new UpdateService(http);
 
@@ -114,20 +150,24 @@ internal sealed partial class TrayContext : ApplicationContext
 
       ApodTrayMenu.Configure(menu, installUpdateItem);
 
-      ownedTrayIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+      ownedTrayIcon = showTrayIcon ? Icon.ExtractAssociatedIcon(Application.ExecutablePath) : null;
       tray = new NotifyIcon
       {
          Icon = ownedTrayIcon ?? SystemIcons.Application,
          Text = "APOD Wallpaper",
          ContextMenuStrip = menu,
-         Visible = true
+         Visible = showTrayIcon
       };
 
       tray.DoubleClick += (_, _) => OpenSettings();
 
       timer = new WinFormsTimer { Interval = InitialCheckDelayMs };
       timer.Tick += (_, _) => RunAsync(() => CheckAsync());
-      timer.Start();
+
+      if (startTimers)
+      {
+         timer.Start();
+      }
 
       InitializeExistingGalleryState();
       RefreshPreview();
@@ -135,7 +175,11 @@ internal sealed partial class TrayContext : ApplicationContext
 
       updateTimer = new WinFormsTimer { Interval = InitialUpdateDelayMs };
       updateTimer.Tick += (_, _) => RunAsync(RunScheduledUpdateCheckAsync);
-      updateTimer.Start();
+
+      if (startTimers)
+      {
+         updateTimer.Start();
+      }
    }
 
    private string T(string english, string germanText) => AppLocalization.Text(German, english, germanText);
@@ -283,8 +327,16 @@ internal sealed partial class TrayContext : ApplicationContext
       tray.Text = TextFormatting.ShortenMenuText(trayTooltip, MaxTrayTextLength);
    }
 
-   private void ShowError(string message) =>
+   private void ShowError(string message)
+   {
+      if (showErrorOverride is not null)
+      {
+         showErrorOverride(message);
+         return;
+      }
+
       ApodMessageDialog.Show(null, message, T("Error", "Fehler"), MessageBoxIcon.Error);
+   }
 
    private void Guard(Action action)
    {
@@ -456,7 +508,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
          if (form.CanEditWallpaper && File.Exists(store.CurrentImage))
          {
-            DesktopWallpaper.Apply(store.CurrentImage, state.MonitorIds, state.Position, state.MonitorImages);
+            applyWallpaper(store.CurrentImage, state.MonitorIds, state.Position, state.MonitorImages);
          }
 
          UpdateStatus();
@@ -487,6 +539,12 @@ internal sealed partial class TrayContext : ApplicationContext
 
    protected override void ExitThreadCore()
    {
+      if (exiting)
+      {
+         base.ExitThreadCore();
+         return;
+      }
+
       exiting = true;
 
       lifetime.Cancel();
@@ -506,7 +564,11 @@ internal sealed partial class TrayContext : ApplicationContext
       ownedTrayIcon?.Dispose();
 
       menu.Dispose();
-      http.Dispose();
+
+      if (ownsHttpClient)
+      {
+         http.Dispose();
+      }
 
       base.ExitThreadCore();
    }
