@@ -123,6 +123,7 @@ internal sealed partial class TrayContext : ApplicationContext
 
       menu.Opening += (_, _) =>
       {
+         RefreshFavoriteItem();
          detailsItem.Enabled = Current is not null;
          saveItem.Enabled = Current is not null;
          pauseItem.Enabled = !checking;
@@ -288,21 +289,7 @@ internal sealed partial class TrayContext : ApplicationContext
       pictureItem.ToolTipText = pictureTitle;
       pictureItem.Enabled = ApodNavigation.CurrentPageUrl(state, store.CurrentImage) is not null;
 
-      favoriteItem.Enabled = Current is not null;
-      var saved = false;
-
-      try
-      {
-         saved = Current is { } entry && gallery.IsFavorite(entry);
-      }
-      catch (Exception ex)
-      {
-         state.LastError = ex.Message;
-      }
-
-      favoriteItem.Text = saved
-         ? T("Remove from favorites", "Aus Favoriten entfernen")
-         : T("Add to favorites", "Zu Favoriten hinzufügen");
+      RefreshFavoriteItem();
 
       pauseItem.Text = Paused
          ? T("Resume now", "Jetzt fortsetzen")
@@ -368,9 +355,28 @@ internal sealed partial class TrayContext : ApplicationContext
       }
    }
 
+   internal ToolStripMenuItem RefreshFavoriteItem()
+   {
+      var entry = Current;
+      favoriteItem.Enabled = false;
+      try
+      {
+         favoriteItem.Text = entry is not null && gallery.IsFavorite(entry)
+            ? T("Remove from favorites", "Aus Favoriten entfernen")
+            : T("Add to favorites", "Zu Favoriten hinzufügen");
+         favoriteItem.Enabled = entry is not null;
+      }
+      catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+      {
+         favoriteItem.Text = T("Favorite status unavailable", "Favoritenstatus nicht verfügbar");
+      }
+
+      return favoriteItem;
+   }
+
    private void ToggleCurrentFavorite()
    {
-      if (Current is not { } entry)
+      if (!favoriteItem.Enabled || Current is not { } entry)
       {
          return;
       }

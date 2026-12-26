@@ -86,6 +86,7 @@ internal static class UiSmokeTests
                   menu.Items.Add(installItem);
                   ApodTrayMenu.Configure(menu, installItem);
                   TestAssert.True(menu.Items.Count == 2, "tray menu configured with brand header");
+                  LockedFavoriteCannotBeRemoved(Path.Combine(scratch.FullName, language), http, language);
                }
             }
             catch (Exception ex)
@@ -106,6 +107,38 @@ internal static class UiSmokeTests
       finally
       {
          scratch.Delete(recursive: true);
+      }
+   }
+
+   private static void LockedFavoriteCannotBeRemoved(string directory, HttpClient http, string language)
+   {
+      var store = new StateStore(directory);
+      var gallery = new GalleryStore(directory);
+      var entry = new ApodEntry("2026-12-19", "Nebula", "image", null, null);
+      store.Save(new AppState { Date = entry.Date, CurrentEntry = entry, Language = language, HistoryDays = 0 });
+      File.WriteAllBytes(store.CurrentImage, TestImages.CreateJpeg(2, 2));
+      gallery.ToggleFavorite(entry, store.CurrentImage);
+      using var tray = new TrayContext(store, http, static (_, _, _, _) => { });
+      try
+      {
+         var german = string.Equals(language, "de", StringComparison.Ordinal);
+         ToolStripMenuItem item;
+         using (File.Open(Path.ChangeExtension(gallery.ImagePath(entry), ".json"), FileMode.Open, FileAccess.Read, FileShare.None))
+         {
+            item = tray.RefreshFavoriteItem();
+            TestAssert.True(!item.Enabled, "locked favorite action disabled");
+            TestAssert.Equal(german ? "Favoritenstatus nicht verfügbar" : "Favorite status unavailable", item.Text, "unknown favorite status");
+         }
+
+         item.PerformClick();
+         TestAssert.True(gallery.IsFavorite(entry) && File.Exists(gallery.ImagePath(entry)), "stale click preserves favorite and image");
+         tray.RefreshFavoriteItem();
+         TestAssert.True(item.Enabled, "favorite action recovers after unlocking");
+         TestAssert.Equal(german ? "Aus Favoriten entfernen" : "Remove from favorites", item.Text, "favorite action restored");
+      }
+      finally
+      {
+         tray.ExitThread();
       }
    }
 

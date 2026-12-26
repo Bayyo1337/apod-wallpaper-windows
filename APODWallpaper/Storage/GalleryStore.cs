@@ -125,11 +125,6 @@ internal sealed class GalleryStore
 
    private GalleryItem? ReadOnce(string path)
    {
-      if (!File.Exists(path))
-      {
-         return null;
-      }
-
       try
       {
          using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);

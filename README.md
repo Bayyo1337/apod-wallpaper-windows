@@ -20,6 +20,8 @@ Double-click the tray icon to open settings. The window shows the installed vers
 
 In **Wallpaper**, select a monitor in the diagram or list, then choose a local image to keep on that display. The app remembers the file path. A missing file falls back to the daily picture. Choose **Use daily APOD** to remove the override. Span mode requires a shared picture. **General** offers German, English or the system language, optional change notifications and history retention. NASA descriptions and release notes remain in the source language. Failed checks retry after 5, 15 and 30 minutes, then hourly.
 
+If the app cannot read a picture's favorite status, the tray disables the favorite command and checks again when you reopen the menu.
+
 ## Updates and local data
 
 The app checks for new releases shortly after startup and every six hours. An available update appears as **Install update** in the tray menu and triggers a notification. When an update is available, **Check for updates** or **Install update** opens the update window. It shows the release notes and links to the GitHub release. During download, the window shows progress and the checksum verification step. You can cancel before the installer starts. Once verified, the interactive installer opens and the tray app exits. The upgrade wizard preserves your sign-in setting and offers to start the app afterward. If you cancel the installer, it attempts to restart the previous app.
