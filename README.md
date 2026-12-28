@@ -2,7 +2,7 @@
 
 A small tray app that sets the latest suitable [NASA Astronomy Picture of the Day](https://science.nasa.gov/apod/) as the desktop wallpaper on Windows 10 or 11. It checks on sign-in and every hour. Video days and entries without a usable image fall back to the most recent available image in the APOD archive.
 
-**[Download for Windows x64](https://github.com/Bayyo1337/apod-wallpaper-windows/releases/latest)** · [Release notes / Versionshinweise](docs/releases/v0.2.0.md) · [Development](docs/development.md) · [Architecture](docs/architecture.md)
+**[Download for Windows x64](https://github.com/Bayyo1337/apod-wallpaper-windows/releases/latest)** · [Release notes / Versionshinweise](docs/releases/v0.2.1.md) · [Development](docs/development.md) · [Architecture](docs/architecture.md)
 
 ## Install
 
@@ -30,7 +30,7 @@ Uninstall through Windows **Installed apps**. The uninstaller removes the sign-i
 
 ## Build
 
-Requires the .NET 10 SDK and Inno Setup 6 on Windows. Run `./packaging/build-release.ps1` in PowerShell. The script publishes a self-contained win-x64 app and creates the installer under `artifacts/`. The current build produces `APODWallpaper-Setup-0.2.0-win-x64.exe`. For release preparation and verification, see the [release guide](docs/releasing.md).
+Requires the .NET 10 SDK and Inno Setup 6 on Windows. Run `./packaging/build-release.ps1` in PowerShell. The script publishes a self-contained win-x64 app and creates the installer under `artifacts/`. The current build produces `APODWallpaper-Setup-0.2.1-win-x64.exe`. For release preparation and verification, see the [release guide](docs/releasing.md).
 
 ## APOD and image rights
 

@@ -5,7 +5,7 @@
       <UseWindowsForms>true</UseWindowsForms>
       <ApplicationIcon>../assets/apod-wallpaper.ico</ApplicationIcon>
       <AssemblyName>APODWallpaper</AssemblyName>
-      <Version>0.2.0</Version>
+      <Version>0.2.1</Version>
    </PropertyGroup>
 
    <ItemGroup>

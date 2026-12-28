@@ -2,7 +2,7 @@ namespace APODWallpaper;
 
 internal static class Program
 {
-   internal static Version FallbackVersion { get; } = new(0, 2, 0);
+   internal static Version FallbackVersion { get; } = new(0, 2, 1);
 
    [STAThread]
    private static void Main()
